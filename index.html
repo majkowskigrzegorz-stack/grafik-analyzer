@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Analizator Grafiku Pracy v2</title>
+<!-- Zewnętrzne biblioteki -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#0f1117;--card:#1a1d28;--accent:#4f8cff;--accent2:#7c5cfc;--red:#ff4d6a;--green:#34d399;--orange:#f59e0b;--text:#e8e8ed;--text2:#8b8fa3;--border:#2a2d3a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.header{background:linear-gradient(135deg,#1a1d28 0%,#252838 100%);padding:16px;text-align:center;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10}
+.header h1{font-size:1.3em;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px}
+.header p{color:var(--text2);font-size:0.8em}
+.content{padding:10px;max-width:1200px;margin:0 auto}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:10px;border:1px solid var(--border)}
+.card h3{font-size:1em;margin-bottom:8px;color:var(--accent)}
+.upload-zone{border:2px dashed var(--border);border-radius:12px;padding:30px 15px;text-align:center;cursor:pointer;transition:all 0.3s;background:var(--card)}
+.upload-zone:hover,.upload-zone.dragover{border-color:var(--accent);background:#1e2235}
+.upload-zone .icon{font-size:3em;margin-bottom:10px}
+.upload-zone p{color:var(--text2);font-size:0.8em;margin-top:6px}
+.btn{padding:8px 14px;border:none;border-radius:8px;cursor:pointer;font-size:0.85em;font-weight:600;transition:all 0.2s;margin-right:6px;margin-top:4px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:#3a7aff}
+.btn-danger{background:var(--red);color:#fff}
+.btn-secondary{background:#2a2d3a;color:var(--text2)}
+input[type="file"]{display:none}
+textarea{width:100%;background:#0d0f16;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font-family:'Cascadia Code','Consolas',monospace;font-size:0.78em;resize:vertical;min-height:130px}
+.small{font-size:0.8em;color:var(--text2)}
+.status{margin-top:8px;padding:8px;border-radius:8px;font-size:0.8em}
+.status.ok{background:#0d2818;color:var(--green);border:1px solid var(--green)}
+.status.err{background:#2d1015;color:var(--red);border:1px solid var(--red)}
+.status.info{background:#0a1a2e;color:#7dd3fc;border:1px solid #1e3a5f}
+.worker-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.worker-pill{padding:4px 10px;border-radius:999px;border:1px solid var(--border);font-size:0.8em;display:flex;align-items:center;gap:4px}
+.worker-pill span{cursor:pointer}
+.worker-pill button{border:none;background:transparent;color:var(--red);cursor:pointer;font-size:0.8em}
+.table-wrap{overflow-x:auto;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:0.76em}
+th,td{border:1px solid var(--border);padding:4px 3px;text-align:center}
+th{background:#252838;color:var(--accent);position:sticky;top:0}
+.badge{display:inline-block;padding:2px 6px;border-radius:10px;font-size:0.7em;font-weight:600}
+.badge-red{background:#3b0a0a;color:#fca5a5}.badge-green{background:#0a1e0d;color:#6ee7b7}.badge-orange{background:#1e1a0a;color:#fbbf24}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:6px}
+.stat-box{background:#0d0f16;border-radius:8px;padding:8px;border:1px solid var(--border);text-align:center}
+.stat-box .val{font-size:1.2em;font-weight:700}
+.stat-box .label{font-size:0.7em;color:var(--text2)}
+.progress-bar{width:100%;height:4px;background:var(--border);border-radius:2px;margin-top:6px;overflow:hidden}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:2px;width:0%}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>📊 Analizator grafiku pracy v2</h1>
+  <p>Wgraj PDF/JPG/PNG lub wklej tekst. Analiza zmian i eksport do Excela.</p>
+</div>
+<div class="content">
+  <div class="card">
+    <h3>📥 Import grafiku pracy</h3>
+    <div class="small">Aplikacja obsługuje 3 typy: PDF z tekstem, skanowane pliki (OCR), oraz ręczne wprowadzanie.</div>
+    <div id="dropZone" class="upload-zone">
+      <div class="icon">📁</div>
+      <div><b>Przeciągnij plik lub kliknij aby wybrać</b></div>
+      <p>Obsługiwane formaty: PDF (tekst i skany), JPG, PNG</p>
+      <input id="fileInput" type="file" accept="application/pdf,image/*">
+    </div>
+    <div id="importStatus" class="status info" style="margin-top:10px;">💡 Podpowiedź: dla plików PDF z tekstem (takich jak miesięczne grafiki) analiza jest bardzo szybka. Dla skanów używany jest OCR (wolniej).</div>
+    <div id="ocrStatus" class="status" style="display:none"></div>
+    <textarea id="rawText" placeholder="Tu pojawi się tekst z PDF/obrazu. Możesz też wkleić dane ręcznie."></textarea>
+    <div class="small" style="margin-top:4px;">Minimalny format linii: <code>Imię;2025-01;W,W1(6-14),W2(14-22),...</code></div>
+    <button class="btn btn-primary" onclick="parseFromTextarea()">✅ Przetwórz tekst na dane</button>
+  </div>
+
+  <div class="card">
+    <h3>👥 Pracownicy i dane</h3>
+    <div class="small">Dodaj/usuń pracowników. Po imporcie z PDF lista uzupełni się automatycznie.</div>
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <input id="newWorkerName" placeholder="Nowy pracownik" style="padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:#0d0f16;color:var(--text);font-size:0.8em;">
+      <button class="btn btn-secondary" onclick="addWorkerManual()">➕ Dodaj pracownika</button>
+      <button class="btn btn-danger" onclick="clearAllData()">🗑 Wyczyść wszystko</button>
+      <button class="btn btn-primary" onclick="exportToExcel()">📤 Eksportuj do Excela</button>
+    </div>
+    <div id="workersInfo" class="small" style="margin-top:6px;">Brak danych.</div>
+    <div id="workersList" class="worker-list"></div>
+  </div>
+
+  <div class="card">
+    <h3>📊 Podsumowanie (roczne)</h3>
+    <div id="summaryStats" class="stat-grid"></div>
+    <div class="table-wrap" id="summaryTableWrap"></div>
+  </div>
+</div>
+
+<script>
+// --- Global state ---
+let appData = {}; // {worker: { '2025-01': [codes...] }}
+
+// --- Utils ---
+function showStatus(elId, type, msg){
+  const el = document.getElementById(elId);
+  el.style.display = 'block';
+  el.className = 'status ' + (type === 'err' ? 'err' : type === 'ok' ? 'ok' : 'info');
+  el.innerHTML = msg;
+}
+
+// --- File handling ---
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+['click'].forEach(ev => dropZone.addEventListener(ev, () => fileInput.click()));
+['dragover','dragenter'].forEach(ev => dropZone.addEventListener(ev, e => {e.preventDefault();dropZone.classList.add('dragover');}));
+['dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, e => {e.preventDefault();dropZone.classList.remove('dragover');}));
+dropZone.addEventListener('drop', e => handleFiles(e.dataTransfer.files));
+fileInput.addEventListener('change', e => handleFiles(e.target.files));
+
+function handleFiles(files){
+  if(!files || !files.length) return;
+  const file = files[0];
+  if(file.type === 'application/pdf'){
+    processPdf(file);
+  } else if(file.type.startsWith('image/')){
+    processImage(file);
+  } else {
+    showStatus('importStatus','err','❌ Nieobsługiwany typ pliku: '+file.type);
+  }
+}
+
+// --- PDF processing ---
+async function processPdf(file){
+  showStatus('importStatus','info','📄 Wczytuję PDF...');
+  try{
+    const arrayBuffer = await file.arrayBuffer();
+    if(!window['pdfjsLib']){
+      showStatus('importStatus','err','❌ PDF.js nie jest dostępny (brak internetu?). Spróbuj ponownie lub użyj obrazu.');
+      return;
+    }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsLib.Worker && pdfjsLib.Worker.workerSrc || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+    let fullText = '';
+    for(let pageNum=1; pageNum<=pdf.numPages; pageNum++){
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const strings = content.items.map(it => it.str).join(' ');
+      fullText += strings + '
+';
+    }
+    const clean = fullText.trim();
+    if(clean.length < 30){
+      // prawdopodobnie skan -> OCR z obrazów
+      showStatus('importStatus','info','📄 PDF wygląda na skan – uruchamiam OCR (wolniejsze).');
+      await ocrPdfPages(pdf);
+    } else {
+      document.getElementById('rawText').value = clean;
+      showStatus('importStatus','ok','✅ Tekst z PDF odczytany. Sprawdź i kliknij "Przetwórz tekst na dane".');
+    }
+  }catch(err){
+    showStatus('importStatus','err','❌ Błąd PDF: '+err.message);
+  }
+}
+
+async function ocrPdfPages(pdf){
+  const ocrBox = document.getElementById('ocrStatus');
+  showStatus('ocrStatus','info','⏳ OCR PDF – to może potrwać.');
+  let resultText = '';
+  for(let pageNum=1; pageNum<=Math.min(pdf.numPages,3); pageNum++){ // ograniczenie do 3 stron dla wydajności
+    const page = await pdf.getPage(pageNum);
+    const viewport = page.getViewport({scale:1.5});
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({canvasContext:ctx,viewport}).promise;
+    const dataUrl = canvas.toDataURL('image/png');
+    await runOcrOnImageData(dataUrl, pageNum, pdf.numPages, text => {resultText += text + '
+';});
+  }
+  document.getElementById('rawText').value = resultText.trim();
+  showStatus('importStatus','ok','✅ OCR PDF zakończony. Tekst wczytany do pola poniżej.');
+}
+
+// --- Image OCR ---
+function processImage(file){
+  const reader = new FileReader();
+  reader.onload = e => {
+    const dataUrl = e.target.result;
+    runOcrOnImageData(dataUrl,1,1, text => {
+      document.getElementById('rawText').value = text.trim();
+      showStatus('importStatus','ok','✅ OCR obrazu zakończony. Tekst wczytany do pola poniżej.');
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+async function runOcrOnImageData(dataUrl, pageNum, totalPages, onDone){
+  const ocrBox = document.getElementById('ocrStatus');
+  ocrBox.style.display = 'block';
+  ocrBox.className = 'status info';
+  ocrBox.innerHTML = `⏳ OCR strony ${pageNum}/${totalPages}...`;
+  try{
+    if(!window['Tesseract']){
+      showStatus('ocrStatus','err','❌ Tesseract.js nie jest dostępny (brak internetu?). Wpisz dane ręcznie.');
+      return;
+    }
+    const { data } = await Tesseract.recognize(dataUrl,'pol+eng',{
+      logger:m=>{
+        if(m.status && m.progress!=null){
+          const pct = Math.round(m.progress*100);
+          ocrBox.innerHTML = `⏳ OCR strony ${pageNum}/${totalPages}: ${m.status} (${pct}%)`;
+        }
+      }
+    });
+    onDone(data.text || '');
+    showStatus('ocrStatus','ok',`✅ OCR strony ${pageNum}/${totalPages} zakończony.`);
+  }catch(err){
+    showStatus('ocrStatus','err','❌ Błąd OCR: '+err.message);
+  }
+}
+
+// --- Parsing from textarea ---
+function parseFromTextarea(){
+  const txt = document.getElementById('rawText').value.trim();
+  if(!txt){
+    showStatus('importStatus','err','❌ Brak tekstu do przetworzenia.');
+    return;
+  }
+  // Prosty parser formatu: Imię;YYYY-MM;kod1,kod2,... na każdej linii
+  const lines = txt.split(/
++/).map(l=>l.trim()).filter(l=>l);
+  let added = 0;
+  for(const line of lines){
+    const parts = line.split(';');
+    if(parts.length < 3) continue;
+    const name = parts[0].trim();
+    const ym = parts[1].trim();
+    const codes = parts[2].split(',').map(s=>s.trim()).filter(s=>s);
+    if(!name || !/^\d{4}-\d{2}$/.test(ym) || !codes.length) continue;
+    if(!appData[name]) appData[name] = {};
+    appData[name][ym] = codes;
+    added++;
+  }
+  if(added === 0){
+    showStatus('importStatus','err','❌ Nie znaleziono linii w formacie Imię;YYYY-MM;...');
+  } else {
+    showStatus('importStatus','ok',`✅ Przetworzono ${added} wierszy danych.`);
+    refreshUi();
+  }
+}
+
+// --- Workers management ---
+function addWorkerManual(){
+  const name = document.getElementById('newWorkerName').value.trim();
+  if(!name) return;
+  if(!appData[name]) appData[name] = {};
+  document.getElementById('newWorkerName').value='';
+  refreshUi();
+}
+
+function removeWorker(name){
+  if(!confirm('Usunąć pracownika '+name+' wraz z danymi?')) return;
+  delete appData[name];
+  refreshUi();
+}
+
+function clearAllData(){
+  if(!confirm('Wyczyszczyć wszystkie dane?')) return;
+  appData = {};
+  refreshUi();
+}
+
+// --- Analysis ---
+function summarize(){
+  const result = [];
+  for(const [worker, months] of Object.entries(appData)){
+    let totalHours = 0, workDays = 0, nights = 0, sundays = 0, weeksOver40 = 0;
+    const weeklyHours = {};
+    for(const [ym, codes] of Object.entries(months)){
+      const [yStr,mStr] = ym.split('-');
+      const year = parseInt(yStr), month = parseInt(mStr);
+      codes.forEach((code,idx)=>{
+        const day = idx+1;
+        const h = hoursFromCode(code);
+        totalHours += h;
+        if(h>0) workDays++;
+        if(isNight(code) && h>0) nights++;
+        const d = new Date(year, month-1, day).getDay(); // 0=Nd
+        if(d===0 && h>0) sundays++;
+        const isoWeek = isoWeekNumber(new Date(year,month-1,day));
+        weeklyHours[isoWeek] = (weeklyHours[isoWeek]||0)+h;
+      });
+    }
+    weeksOver40 = Object.values(weeklyHours).filter(h=>h>40).length;
+    result.push({worker,totalHours,workDays,nights,sundays,weeksOver40});
+  }
+  return result;
+}
+
+function hoursFromCode(code){
+  code = (code||'').trim();
+  const map = {
+    'W1(6-14)':8,'W1(8-16)':8,'W1(6-18)':12,'W1(8-14)':6,
+    'W2(14-22)':8,'W2(18-6)':12,'W2(16-24)':8,'W3(22-6)':8,
+    'P1(6-14)':8,'P1(8-16)':8,'P2(14-22)':8,'P2(16-24)':8,
+    'R1(6-14)':8,'1-J':8,'2-J':8
+  };
+  if(map[code] != null) return map[code];
+  return 0;
+}
+
+function isNight(code){
+  code = (code||'').trim();
+  return ['W2(18-6)','W2(16-24)','W3(22-6)','P2(16-24)'].includes(code);
+}
+
+function isoWeekNumber(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+  return Math.ceil((((date - yearStart) / 86400000) + 1)/7);
+}
+
+// --- UI refresh ---
+function refreshUi(){
+  const workers = Object.keys(appData).sort();
+  const infoEl = document.getElementById('workersInfo');
+  if(!workers.length){
+    infoEl.textContent = 'Brak danych.';
+  } else {
+    const monthsCount = workers.reduce((s,w)=> s + Object.keys(appData[w]).length, 0);
+    infoEl.textContent = `Pracownicy: ${workers.length}, miesięcy z danymi: ${monthsCount}`;
+  }
+  const listEl = document.getElementById('workersList');
+  listEl.innerHTML = workers.map(w=>`<div class="worker-pill"><span>${w}</span><button onclick="removeWorker('${w.replace(/'/g,"\'")}')">✕</button></div>`).join('');
+
+  const summary = summarize();
+  const grid = document.getElementById('summaryStats');
+  grid.innerHTML = summary.map(s=>`
+    <div class="stat-box">
+      <div class="val">${s.totalHours}</div>
+      <div class="label">${s.worker} – godziny</div>
+    </div>`).join('');
+
+  const wrap = document.getElementById('summaryTableWrap');
+  if(!summary.length){wrap.innerHTML='';return;}
+  let html = '<div class="table-wrap"><table><tr><th>Pracownik</th><th>Godziny</th><th>Dni pracy</th><th>Nocki</th><th>Niedziele prac.</th><th>Tyg. >40h</th></tr>';
+  summary.forEach(s=>{
+    const cls = s.weeksOver40>10 ? 'badge-red' : s.weeksOver40>5 ? 'badge-orange' : 'badge-green';
+    const label = s.weeksOver40>10 ? 'ciężko' : s.weeksOver40>5 ? 'średnio' : 'lekko';
+    html += `<tr><td>${s.worker}</td><td>${s.totalHours}</td><td>${s.workDays}</td><td>${s.nights}</td><td>${s.sundays}</td><td><span class="badge ${cls}">${s.weeksOver40} (${label})</span></td></tr>`;
+  });
+  html += '</table></div>';
+  wrap.innerHTML = html;
+}
+
+// --- Excel export ---
+function exportToExcel(){
+  if(typeof XLSX === 'undefined'){
+    alert('Brak biblioteki XLSX (SheetJS) – sprawdź połączenie z internetem.');
+    return;
+  }
+  const workers = Object.keys(appData);
+  if(!workers.length){
+    alert('Brak danych do eksportu.');
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  // Arkusz 1 – surowe dane
+  const rawRows = [['Pracownik','Miesiąc','Dzień','Kod zmiany']];
+  for(const [worker, months] of Object.entries(appData)){
+    for(const [ym, codes] of Object.entries(months)){
+      codes.forEach((code,idx)=>{
+        rawRows.push([worker,ym,idx+1,code]);
+      });
+    }
+  }
+  const wsRaw = XLSX.utils.aoa_to_sheet(rawRows);
+  XLSX.utils.book_append_sheet(wb, wsRaw, 'Dane');
+  // Arkusz 2 – podsumowanie
+  const summary = summarize();
+  const sumRows = [['Pracownik','Godziny rocznie','Dni pracy','Nocki','Niedziele prac.','Tygodnie >40h']];
+  summary.forEach(s=> sumRows.push([s.worker,s.totalHours,s.workDays,s.nights,s.sundays,s.weeksOver40]));
+  const wsSum = XLSX.utils.aoa_to_sheet(sumRows);
+  XLSX.utils.book_append_sheet(wb, wsSum, 'Statystyki');
+  XLSX.writeFile(wb,'analiza_grafiku.xlsx');
+}
+</script>
+</body>
+</html>
